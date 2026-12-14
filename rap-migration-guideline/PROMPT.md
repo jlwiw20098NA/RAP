@@ -45,6 +45,26 @@
 | 자재 마스터 변경 | `save_modified`에서 `BAPI_MATERIAL_SAVEDATA` (대안: `I_ProductTP_2` EML, 아래 참고) |
 | 커밋/롤백 | 호출하는 쪽(화면, 잡)에서 `COMMIT ENTITIES` / `ROLLBACK ENTITIES`. BO 안에서는 금지 |
 | 클래스만으로 처리 | 기술적으로 가능하나 **지침 3 위반**. 제안하지 않는다 |
+| 화면·잡의 공통 처리 | BO의 **static action**(예: `Execute`)으로 만들고, 화면과 잡은 그 action만 호출 |
+
+### 로직은 BO에만 둔다 (이중 구현 금지)
+
+화면 프로그램과 Application Job 클래스는 **BO를 호출하는 얇은 껍데기**다. 같은 기능을 BO와 클래스에 두 번 구현하지 않는다.
+업무 규칙은 BO 한 곳에만 있으므로, 규칙이 바뀌면 BO만 고치면 화면과 잡에 동시에 반영된다.
+
+| | 화면 프로그램 | 잡 클래스 | RAP BO |
+|---|---|---|---|
+| 입력 받기 | 화면 필드 | 잡 파라미터 | |
+| 대상 선별 | ✗ | ✗ | ✓ (action) |
+| 체크 (validation) | ✗ | ✗ | ✓ |
+| 값 계산 (determination) | ✗ | ✗ | ✓ |
+| Z 테이블 저장, BAPI | ✗ | ✗ | ✓ |
+| EML 호출 + COMMIT/ROLLBACK ENTITIES | ✓ | ✓ | |
+| 결과 표시 | 화면 메시지 | 애플리케이션 로그 | |
+
+- 화면과 잡의 차이는 "입력이 어디서 오는지"와 "결과를 어디에 보여주는지"뿐이어야 한다.
+- 잡 클래스나 화면 프로그램에 체크 로직을 "한 번 더" 넣지 않는다.
+- 잡 클래스나 화면 프로그램에서 Z 테이블을 직접 변경하거나 BAPI를 직접 호출하지 않는다. 반드시 BO를 통한다.
 
 ## 규칙
 
@@ -70,6 +90,7 @@
 - ADT에서 **Application Job Catalog Entry**와 **Application Job Template**을 만든다.
 - 실행 클래스는 `IF_APJ_DT_EXEC_OBJECT`(파라미터 정의)와 `IF_APJ_RT_EXEC_OBJECT`(실행)를 구현한다.
 - 실행 메서드에서 화면과 같은 BO를 EML로 호출하고 `COMMIT ENTITIES`로 커밋한다.
+- 잡 클래스에는 **파라미터 정의, BO action 호출, 로그 기록만** 둔다. 업무 로직(대상 선별, 체크, 저장)은 넣지 않는다.
 - 결과·오류는 애플리케이션 로그(`CL_BALI_LOG` 등)에 남긴다.
 - 대량 처리 시 일정 건수마다 `COMMIT ENTITIES`로 나눠 커밋하는 방식을 검토한다 (한 LUW가 너무 커지지 않게).
 - 잡 순서가 필요하면 템플릿 하나에 스텝을 여러 개 둔다.
@@ -154,7 +175,40 @@ ENDCLASS.
 ```
 > 예외 클래스와 덤프 대신 쓸 표준 처리(예: 사내 공통 예외)는 프로젝트 규칙에 맞춘다. "확인 필요"로 표시할 것.
 
-### 화면 프로그램 / 잡에서 호출
+### 공통 처리 action (화면·잡이 함께 호출)
+```
+// BDEF
+static action Execute parameter ZA_<BO>_ExecParam;   // 처리 조건 (플랜트, 기간 등) - abstract entity
+```
+```abap
+" behavior pool
+METHOD Execute.
+  LOOP AT keys INTO DATA(ls_key).
+    " 1. ls_key-%param 조건으로 처리 대상 선별 (SELECT 또는 READ ENTITIES)
+    " 2. MODIFY ENTITIES OF zr_<bo> IN LOCAL MODE ... 로 변경
+    " 3. 실패 시 failed-<alias> / reported-<alias>에 %cid = ls_key-%cid로 추가
+  ENDLOOP.
+  " COMMIT 하지 않음. 저장은 프레임워크, BAPI는 save_modified
+ENDMETHOD.
+```
+```abap
+" 화면 프로그램과 잡 클래스는 이것만 호출 (입력값만 다름)
+MODIFY ENTITIES OF zr_<bo>
+  ENTITY <Alias>
+    EXECUTE Execute FROM VALUE #( ( %cid = 'EXEC' %param = ls_param ) )
+  FAILED   DATA(ls_failed)
+  REPORTED DATA(ls_reported).
+
+IF ls_failed IS INITIAL.
+  COMMIT ENTITIES RESPONSE OF zr_<bo>
+    FAILED   DATA(ls_commit_failed)
+    REPORTED DATA(ls_commit_reported).
+ELSE.
+  ROLLBACK ENTITIES.
+ENDIF.
+```
+
+### 화면 프로그램 / 잡에서 개별 변경 호출 (action 없이 행 단위로 바꿀 때)
 ```abap
 MODIFY ENTITIES OF zr_<bo>
   ENTITY <Alias>
@@ -181,7 +235,7 @@ ENDLOOP.
 
 - 설계를 먼저 표로 요약하고, 그다음 오브젝트별 코드(CDS, BDEF, behavior pool, saver, 화면 EML, 잡 클래스)를 제시한다.
 - 코드의 테이블명·필드명이 예시면 `TODO`로 표시한다.
-- 지침과 충돌하는 요청(예: BO 안에서 COMMIT, interaction phase에서 BAPI 호출, 클래스만으로 처리)이 오면 하지 않고, 이유와 지침에 맞는 대안을 제시한다.
+- 지침과 충돌하는 요청(예: BO 안에서 COMMIT, interaction phase에서 BAPI 호출, 클래스만으로 처리, 잡 클래스에 업무 로직 중복 구현)이 오면 하지 않고, 이유와 지침에 맞는 대안을 제시한다.
 - 확실하지 않은 릴리스 의존 기능(`I_ProductTP_2` 지원 필드, Application Job 관련 인터페이스 세부 시그니처 등)은 "시스템에서 확인 필요"로 표시한다.
 
 ## 열린 확인 사항 (프로젝트에서 정해야 함)
@@ -190,4 +244,5 @@ ENDLOOP.
 2. `BAPI_MATERIAL_SAVEDATA`로 바꾸는 자재 필드 목록과, `I_ProductTP_2`로 대체 가능한지.
 3. `save_modified`에서 BAPI 실패 시 사용할 사내 표준 예외/덤프 처리 방식.
 4. Application Job의 파라미터, 실행 주기, 대량 처리 시 커밋 단위.
+   공통 처리 action(`Execute`)의 파라미터(abstract entity) 구성과, 화면에서도 같은 action을 쓸지 행 단위 EML을 쓸지.
 5. BO의 Z 테이블 구조(키, 관리 필드: ERDAT/ERZET/ERNAM, AEDAT/AEZET/AENAM 등)와 ETag 필요 여부.
