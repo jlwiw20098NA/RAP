@@ -1,4 +1,5 @@
 "! Application Job: 자재 E 플랜트 확장
+"! - [수정 #1] 2026-12-15 참조 플랜트 파라미터(P_REFWK) 제거 (공통 클래스가 BAPI 방식으로 변경)
 "! - 업무 로직 없음. 파라미터를 받아 ZCL_MRMD_PLANT_EXT=>EXTEND_E_PLANTS를 호출하고 결과를 애플리케이션 로그에 기록
 "! - 온프레미스 현재 방식: IF_APJ_DT_EXEC_OBJECT(파라미터 정의) + IF_APJ_RT_EXEC_OBJECT(실행)
 "!   IF_APJ_RT_RUN을 쓸 수 있는 시스템이면 README의 대안 코드 참고
@@ -29,9 +30,6 @@ CLASS zcl_mrmd_plant_ext_job IMPLEMENTATION.
       ( selname = 'S_WERKS' kind = if_apj_dt_exec_object=>select_option
         datatype = 'C' length = 4  param_text = '대상 E 플랜트'
         changeable_ind = abap_true mandatory_ind = abap_true )
-      ( selname = 'P_REFWK' kind = if_apj_dt_exec_object=>parameter
-        datatype = 'C' length = 4  param_text = '참조 플랜트'
-        changeable_ind = abap_true )
       ( selname = 'P_TEST'  kind = if_apj_dt_exec_object=>parameter
         datatype = 'C' length = 1  param_text = '테스트 실행'
         checkbox_ind = abap_true changeable_ind = abap_true ) ).
@@ -48,7 +46,6 @@ CLASS zcl_mrmd_plant_ext_job IMPLEMENTATION.
   METHOD if_apj_rt_exec_object~execute.
     DATA lt_matnr     TYPE zcl_mrmd_plant_ext=>tt_matnr_range.
     DATA lt_plant     TYPE zcl_mrmd_plant_ext=>tt_plant_range.
-    DATA lv_ref_plant TYPE werks_d.
     DATA lv_test      TYPE abap_bool.
 
     " 1. 파라미터 받기
@@ -60,8 +57,6 @@ CLASS zcl_mrmd_plant_ext_job IMPLEMENTATION.
         WHEN 'S_WERKS'.
           APPEND VALUE #( sign = ls_par-sign option = ls_par-option
                           low  = ls_par-low  high   = ls_par-high ) TO lt_plant.
-        WHEN 'P_REFWK'.
-          lv_ref_plant = ls_par-low.
         WHEN 'P_TEST'.
           lv_test = xsdbool( ls_par-low = abap_true ).
       ENDCASE.
@@ -71,7 +66,6 @@ CLASS zcl_mrmd_plant_ext_job IMPLEMENTATION.
     DATA(lt_result) = zcl_mrmd_plant_ext=>extend_e_plants(
                         it_matnr     = lt_matnr
                         it_plant     = lt_plant
-                        iv_ref_plant = lv_ref_plant
                         iv_test      = lv_test ).
 
     " 3. 애플리케이션 로그 (Application Jobs 앱의 잡 로그에서 확인)

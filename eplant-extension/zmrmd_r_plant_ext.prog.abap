@@ -4,6 +4,7 @@
 *& 자재 E 플랜트 확장 - Web GUI 화면
 *& - 업무 로직 없음. ZCL_MRMD_PLANT_EXT=>EXTEND_E_PLANTS 호출 후 결과를 ALV로 표시
 *& - Application Job(ZCL_MRMD_PLANT_EXT_JOB)과 같은 메서드를 사용
+*& [수정 #1] 2026-12-15 참조 플랜트(P_REFWK) 제거
 *&---------------------------------------------------------------------*
 REPORT zmrmd_r_plant_ext.
 
@@ -13,7 +14,6 @@ DATA gv_werks TYPE werks_d.
 SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE TEXT-b01.
   SELECT-OPTIONS s_matnr FOR gv_matnr.
   SELECT-OPTIONS s_werks FOR gv_werks OBLIGATORY DEFAULT 'E*' OPTION CP.
-  PARAMETERS     p_refwk TYPE werks_d.
 SELECTION-SCREEN END OF BLOCK b1.
 
 SELECTION-SCREEN BEGIN OF BLOCK b2 WITH FRAME TITLE TEXT-b02.
@@ -29,7 +29,6 @@ START-OF-SELECTION.
   DATA(gt_result) = zcl_mrmd_plant_ext=>extend_e_plants(
                       it_matnr      = lt_matnr
                       it_plant      = lt_plant
-                      iv_ref_plant  = p_refwk
                       iv_test       = xsdbool( p_test = abap_true )
                       iv_show_exist = xsdbool( p_exist = abap_true ) ).
 
@@ -55,5 +54,5 @@ START-OF-SELECTION.
 *  텍스트 요소 (Goto → Text Elements)
 *  TEXT-B01: 조회 조건
 *  TEXT-B02: 실행 옵션
-*  선택 텍스트: S_MATNR 자재 / S_WERKS 대상 E 플랜트 / P_REFWK 참조 플랜트
+*  선택 텍스트: S_MATNR 자재 / S_WERKS 대상 E 플랜트
 *              P_TEST 테스트 실행 / P_EXIST 기존 확장도 표시
